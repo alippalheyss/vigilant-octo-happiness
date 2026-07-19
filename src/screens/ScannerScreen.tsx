@@ -4,7 +4,7 @@ import { CameraView, useCameraPermissions } from 'expo-camera';
 import Tesseract from 'tesseract.js';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../navigation/AppNavigator';
-import { useStore, CardRank } from '../store/useStore';
+import { useStore, Card, Rank } from '../store/useStore';
 import { extractRanksFromText } from '../utils/cardParser';
 
 type Props = {
@@ -15,7 +15,7 @@ export default function ScannerScreen({ navigation }: Props) {
   const [permission, requestPermission] = useCameraPermissions();
   const setCurrentScan = useStore((state) => state.setCurrentScan);
   
-  const [detectedCards, setDetectedCards] = useState<CardRank[]>([]);
+  const [detectedCards, setDetectedCards] = useState<Card[]>([]);
   const [isProcessing, setIsProcessing] = useState(false);
   const [statusMessage, setStatusMessage] = useState('Initializing Camera...');
   const cameraRef = useRef<any>(null);
@@ -56,8 +56,10 @@ export default function ScannerScreen({ navigation }: Props) {
         const cards = extractRanksFromText([text]);
         if (cards.length > 0) {
           setDetectedCards((prev) => {
-            const merged = Array.from(new Set([...prev, ...cards]));
-            return merged;
+            // Merge to avoid duplicate ranks (very simplified de-duplication)
+            const existingRanks = new Set(prev.map(c => c.rank));
+            const newCards = cards.filter(c => !existingRanks.has(c.rank));
+            return [...prev, ...newCards];
           });
         }
         setStatusMessage('Scanning for cards...');
@@ -105,7 +107,7 @@ export default function ScannerScreen({ navigation }: Props) {
       <View style={styles.overlay}>
         <Text style={styles.statusText}>{statusMessage}</Text>
         <Text style={styles.detectedText}>
-          Detected: {detectedCards.join(', ') || 'None'}
+          Detected: {detectedCards.map(c => c.rank).join(', ') || 'None'}
         </Text>
         
         <View style={styles.buttonRow}>
