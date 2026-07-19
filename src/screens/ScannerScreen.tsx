@@ -17,11 +17,14 @@ export default function ScannerScreen({ navigation }: Props) {
   
   const [detectedCards, setDetectedCards] = useState<CardRank[]>([]);
   const [isProcessing, setIsProcessing] = useState(false);
+  const [statusMessage, setStatusMessage] = useState('Initializing Camera...');
   const cameraRef = useRef<any>(null);
   const intervalRef = useRef<NodeJS.Timeout | null>(null);
 
   useEffect(() => {
-    if (!permission?.granted && permission?.canAskAgain) {
+    if (permission?.granted) {
+      setStatusMessage('Scanning for cards...');
+    } else if (!permission?.granted && permission?.canAskAgain) {
       requestPermission();
     }
   }, [permission]);
@@ -31,25 +34,37 @@ export default function ScannerScreen({ navigation }: Props) {
     setIsProcessing(true);
 
     try {
-      const photo = await cameraRef.current.takePictureAsync({ base64: true, quality: 0.5 });
-      if (photo?.base64) {
-        // Tesseract.js recognizes base64 string directly
+      // On web, takePictureAsync returns a data URI or blob URI in photo.uri
+      const photo = await cameraRef.current.takePictureAsync({ quality: 0.5 });
+      if (photo?.uri) {
+        setStatusMessage('Processing image...');
         const result = await Tesseract.recognize(
-          `data:image/jpeg;base64,${photo.base64}`,
-          'eng'
+          photo.uri,
+          'eng',
+          { 
+            logger: m => {
+              // Update status with loading progress for the user
+              if (m.status === 'recognizing text') {
+                setStatusMessage(`Recognizing: ${Math.round(m.progress * 100)}%`);
+              } else {
+                setStatusMessage(`Loading OCR: ${m.status}`);
+              }
+            } 
+          }
         );
         const text = result.data.text;
         const cards = extractRanksFromText([text]);
         if (cards.length > 0) {
-          // Append new unique cards to the detected cards list for this scan session
           setDetectedCards((prev) => {
             const merged = Array.from(new Set([...prev, ...cards]));
             return merged;
           });
         }
+        setStatusMessage('Scanning for cards...');
       }
-    } catch (e) {
+    } catch (e: any) {
       console.log('Error processing frame:', e);
+      setStatusMessage(`Error: ${e.message}`);
     } finally {
       setIsProcessing(false);
     }
@@ -88,8 +103,9 @@ export default function ScannerScreen({ navigation }: Props) {
       />
 
       <View style={styles.overlay}>
+        <Text style={styles.statusText}>{statusMessage}</Text>
         <Text style={styles.detectedText}>
-          Detected: {detectedCards.join(', ') || 'Scanning...'}
+          Detected: {detectedCards.join(', ') || 'None'}
         </Text>
         
         <View style={styles.buttonRow}>
@@ -123,6 +139,12 @@ const styles = StyleSheet.create({
     padding: 20,
     backgroundColor: 'rgba(0,0,0,0.7)',
     alignItems: 'center',
+  },
+  statusText: {
+    color: '#888',
+    fontSize: 14,
+    marginBottom: 5,
+    fontStyle: 'italic'
   },
   detectedText: {
     color: '#00D1B2',
